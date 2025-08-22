@@ -1,0 +1,157 @@
+services:
+  # MongoDB Atlas 사용으로 로컬 MongoDB 컨테이너 제거
+  # mongodb:
+  #   image: mongo:7.0
+  #   container_name: mongodb
+  #   restart: unless-stopped
+  #   ports:
+  #     - "27017:27017"
+  #   environment:
+  #     MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
+  #     MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+  #     MONGO_INITDB_DATABASE: ${MONGO_INITDB_DATABASE}
+  #   volumes:
+  #     - mongodb_data:/data/db
+  #     - ./데이터 수집 및 전처리:/data/import
+  #   networks:
+  #     - stock_network
+
+  # API Gateway
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    environment:
+      - COMPANY_SERVICE_URL=${COMPANY_SERVICE_URL}
+      - NEWS_SERVICE_URL=${NEWS_SERVICE_URL}
+      - MARKET_SERVICE_URL=${MARKET_SERVICE_URL}
+      - ANALYSIS_SERVICE_URL=${ANALYSIS_SERVICE_URL}
+      - FINANCIAL_SERVICE_URL=${FINANCIAL_SERVICE_URL}
+      - LOG_LEVEL=${LOG_LEVEL}
+      - TIMEOUT=${TIMEOUT}
+    depends_on:
+      - company-service
+      - news-service
+      - market-service
+      - analysis-service
+      - financial-service
+    networks:
+      - stock_network
+
+  # Company Service
+  company-service:
+    build:
+      context: ./services/company-service
+      dockerfile: Dockerfile
+    container_name: company-service
+    restart: unless-stopped
+    ports:
+      - "9001:9001"
+    environment:
+      - MONGODB_URL=${MONGODB_URL}
+      - LOG_LEVEL=${LOG_LEVEL}
+    networks:
+      - stock_network
+
+  # News Service
+  news-service:
+    build:
+      context: ./services/news-service
+      dockerfile: Dockerfile
+    container_name: news-service
+    restart: unless-stopped
+    ports:
+      - "9002:9002"
+    environment:
+      - MONGODB_URL=${MONGODB_URL}
+      - LOG_LEVEL=${LOG_LEVEL}
+      - NEWS_REFRESH_INTERVAL=${NEWS_REFRESH_INTERVAL}
+    networks:
+      - stock_network
+
+  # Market Service
+  market-service:
+    build:
+      context: ./services/market-service
+      dockerfile: Dockerfile
+    container_name: market-service
+    restart: unless-stopped
+    ports:
+      - "9003:9003"
+    environment:
+      - MONGODB_URL=${MONGODB_URL}
+      - LOG_LEVEL=${LOG_LEVEL}
+      - CACHE_DURATION=${CACHE_DURATION}
+      - YAHOO_FINANCE_TIMEOUT=${YAHOO_FINANCE_TIMEOUT}
+    networks:
+      - stock_network
+
+  # Analysis Service
+  analysis-service:
+    build:
+      context: ./services/analysis-service
+      dockerfile: Dockerfile
+    container_name: analysis-service
+    restart: unless-stopped
+    ports:
+      - "9004:9004"
+    environment:
+      - MONGODB_URL=${MONGODB_URL}
+      - LOG_LEVEL=${LOG_LEVEL}
+    networks:
+      - stock_network
+
+  # Financial Service
+  financial-service:
+    build:
+      context: ./services/financial-service
+      dockerfile: Dockerfile
+    container_name: financial-service
+    restart: unless-stopped
+    ports:
+      - "9005:9005"
+    environment:
+      - MONGODB_URL=${MONGODB_URL}
+      - LOG_LEVEL=${LOG_LEVEL}
+    networks:
+      - stock_network
+
+  # Frontend
+  frontend:
+    build:
+      context: ./FRONTEND
+      dockerfile: Dockerfile
+      target: runner
+    container_name: frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - NEXT_TELEMETRY_DISABLED=1
+      - PORT=3000
+      - API_BASE_URL=http://api-gateway:9000
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - stock_network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/api/health', (res) => { process.exit(res.statusCode === 200 ? 0 : 1) })"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+# MongoDB Atlas 사용으로 로컬 볼륨 불필요
+# volumes:
+#   mongodb_data:
+#     driver: local
+
+networks:
+  stock_network:
+    driver: bridge
